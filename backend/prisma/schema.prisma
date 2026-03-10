@@ -1,0 +1,337 @@
+// ══════════════════════════════════════════════════════════
+// OpenFit - Prisma Schema
+// Todas as entidades da rede social fitness
+// ══════════════════════════════════════════════════════════
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Usuário ────────────────────────────────────────────
+
+model User {
+  id             String   @id @default(uuid())
+  email          String   @unique
+  username       String   @unique
+  passwordHash   String?  @map("password_hash")
+  displayName    String   @map("display_name")
+  bio            String?
+  avatarUrl      String?  @map("avatar_url")
+  isOnline       Boolean  @default(false) @map("is_online")
+  lastSeenAt     DateTime? @map("last_seen_at")
+  xp             Int      @default(0)
+  level          Int      @default(1)
+  currentStreak  Int      @default(0) @map("current_streak")
+  longestStreak  Int      @default(0) @map("longest_streak")
+  lastWorkoutAt  DateTime? @map("last_workout_at")
+  refreshToken   String?  @map("refresh_token")
+  googleId       String?  @unique @map("google_id")
+  appleId        String?  @unique @map("apple_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relações
+  posts          Post[]
+  comments       Comment[]
+  likes          Like[]
+  shares         Share[]
+  followers      Follow[]  @relation("following")
+  following      Follow[]  @relation("follower")
+  sentMessages   Message[] @relation("sender")
+  receivedMessages Message[] @relation("receiver")
+  badges         UserBadge[]
+  workouts       Workout[]
+  notifications  Notification[]
+  chatRooms      ChatRoomMember[]
+
+  @@map("users")
+}
+
+// ─── Follow (seguidores) ────────────────────────────────
+
+model Follow {
+  id          String   @id @default(uuid())
+  followerId  String   @map("follower_id")
+  followingId String   @map("following_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  follower    User @relation("follower", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User @relation("following", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+  @@map("follows")
+}
+
+// ─── Post (feed) ────────────────────────────────────────
+
+model Post {
+  id          String     @id @default(uuid())
+  authorId    String     @map("author_id")
+  content     String
+  type        PostType   @default(TEXT)
+  likesCount  Int        @default(0) @map("likes_count")
+  commentsCount Int      @default(0) @map("comments_count")
+  sharesCount Int        @default(0) @map("shares_count")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  author      User       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  media       PostMedia[]
+  comments    Comment[]
+  likes       Like[]
+  shares      Share[]
+  workout     Workout?
+
+  @@index([authorId, createdAt(sort: Desc)])
+  @@map("posts")
+}
+
+enum PostType {
+  TEXT
+  WORKOUT
+  PHOTO
+  VIDEO
+}
+
+// ─── Post Media (fotos/vídeos) ──────────────────────────
+
+model PostMedia {
+  id           String      @id @default(uuid())
+  postId       String      @map("post_id")
+  url          String
+  thumbnailUrl String?     @map("thumbnail_url")
+  type         MediaType
+  width        Int?
+  height       Int?
+  duration     Float?      // duração em segundos para vídeos
+  status       MediaStatus @default(PROCESSING)
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  post         Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@map("post_media")
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+enum MediaStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+// ─── Comment ────────────────────────────────────────────
+
+model Comment {
+  id        String   @id @default(uuid())
+  postId    String   @map("post_id")
+  authorId  String   @map("author_id")
+  content   String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  post      Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author    User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([postId, createdAt(sort: Desc)])
+  @@map("comments")
+}
+
+// ─── Like ───────────────────────────────────────────────
+
+model Like {
+  id        String   @id @default(uuid())
+  postId    String   @map("post_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  post      Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@map("likes")
+}
+
+// ─── Share ──────────────────────────────────────────────
+
+model Share {
+  id        String   @id @default(uuid())
+  postId    String   @map("post_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  post      Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@map("shares")
+}
+
+// ─── Workout (treino registrado) ────────────────────────
+
+model Workout {
+  id          String           @id @default(uuid())
+  userId      String           @map("user_id")
+  postId      String?          @unique @map("post_id")
+  title       String
+  description String?
+  duration    Int              // duração em minutos
+  calories    Int?
+  xpEarned    Int              @default(0) @map("xp_earned")
+  type        WorkoutType
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post        Post?            @relation(fields: [postId], references: [id], onDelete: SetNull)
+  exercises   WorkoutExercise[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("workouts")
+}
+
+enum WorkoutType {
+  STRENGTH
+  CARDIO
+  FLEXIBILITY
+  SPORTS
+  OTHER
+}
+
+model WorkoutExercise {
+  id        String  @id @default(uuid())
+  workoutId String  @map("workout_id")
+  name      String
+  sets      Int?
+  reps      Int?
+  weight    Float?  // kg
+  duration  Int?    // segundos
+  order     Int     @default(0)
+
+  workout   Workout @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+
+  @@map("workout_exercises")
+}
+
+// ─── Chat ───────────────────────────────────────────────
+
+model ChatRoom {
+  id        String           @id @default(uuid())
+  isGroup   Boolean          @default(false) @map("is_group")
+  name      String?
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  members   ChatRoomMember[]
+  messages  Message[]
+
+  @@map("chat_rooms")
+}
+
+model ChatRoomMember {
+  id        String   @id @default(uuid())
+  roomId    String   @map("room_id")
+  userId    String   @map("user_id")
+  joinedAt  DateTime @default(now()) @map("joined_at")
+
+  room      ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@map("chat_room_members")
+}
+
+model Message {
+  id         String      @id @default(uuid())
+  roomId     String      @map("room_id")
+  senderId   String      @map("sender_id")
+  receiverId String?     @map("receiver_id")
+  content    String
+  type       MessageType @default(TEXT)
+  readAt     DateTime?   @map("read_at")
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  room       ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender     User     @relation("sender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User?    @relation("receiver", fields: [receiverId], references: [id])
+
+  @@index([roomId, createdAt(sort: Desc)])
+  @@map("messages")
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  WORKOUT_SHARE
+}
+
+// ─── Badges & Conquistas ────────────────────────────────
+
+model Badge {
+  id          String      @id @default(uuid())
+  name        String      @unique
+  description String
+  iconUrl     String      @map("icon_url")
+  category    BadgeCategory
+  requirement Int         // ex: 7 para "7 dias seguidos"
+  xpReward    Int         @default(0) @map("xp_reward")
+
+  users       UserBadge[]
+
+  @@map("badges")
+}
+
+enum BadgeCategory {
+  STREAK
+  WORKOUT_COUNT
+  XP_MILESTONE
+  SOCIAL
+  SPECIAL
+}
+
+model UserBadge {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  badgeId   String   @map("badge_id")
+  earnedAt  DateTime @default(now()) @map("earned_at")
+
+  user      User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge     Badge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badgeId])
+  @@map("user_badges")
+}
+
+// ─── Notificações ───────────────────────────────────────
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String           @map("user_id")
+  type      NotificationType
+  title     String
+  body      String
+  data      Json?            // dados extras (postId, userId, etc)
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+enum NotificationType {
+  LIKE
+  COMMENT
+  FOLLOW
+  BADGE_EARNED
+  STREAK_REMINDER
+  CHAT_MESSAGE
+}
